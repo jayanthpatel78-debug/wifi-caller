@@ -1,1 +1,16 @@
-
+{
+  "name": "Family Wi-Fi Caller",
+  "short_name": "Wi-Fi Caller",
+  "start_url": "/wifi-caller/",
+  "scope": "/wifi-caller/",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "icons": [
+    {
+      "src": "https://flaticon.com",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
