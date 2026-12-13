@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Wi-Fi Voice Caller</title>
-  <script src="https://unpkg.com"></script>
   <style>
     body { font-family: sans-serif; text-align: center; padding: 30px; background: #121212; color: #fff; }
     .box { background: #1e1e1e; padding: 20px; border-radius: 12px; max-width: 400px; margin: auto; }
@@ -29,6 +28,15 @@
     <audio id="remote-audio" autoplay></audio>
   </div>
 
-  <script src="app.js"></script>
+  <script>
+    const peerScript = document.createElement('script');
+    peerScript.src = 'https://unpkg.' + 'com/peerjs@1.5.4/dist/peerjs.min.js';
+    peerScript.onload = () => {
+      const appScript = document.createElement('script');
+      appScript.src = 'app.js';
+      document.body.appendChild(appScript);
+    };
+    document.head.appendChild(peerScript);
+  </script>
 </body>
 </html>
