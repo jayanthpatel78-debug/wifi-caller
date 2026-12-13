@@ -3,7 +3,7 @@ importScripts(gBase + 'firebase-app-compat.js');
 importScripts(gBase + 'firebase-messaging-compat.js');
 
 firebase.initializeApp({
-  apiKey: "AIzaSyBV9HdoThjozbg3gmupNnoq7c6bGozJLMC",
+  apiKey: "AIzaSyBV9HdoThjozhg3qnwpUwoq7c5bGozAJWc",
   authDomain: "wifi-caller-4257f." + "firebaseapp.com",
   databaseURL: "https://wifi-caller-4257f-default-rtdb." + "firebaseio.com",
   projectId: "wifi-caller-4257f",
