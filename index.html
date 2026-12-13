@@ -18,7 +18,7 @@
   <div class="box">
     <h2>Wi-Fi Caller (No SIM)</h2>
     <p>Your Call ID: <strong id="my-id">Generating...</strong></p>
-    <p id="status">Ready</p>
+    <p id="status">Loading library...</p>
 
     <input type="text" id="peer-id-input" placeholder="Enter Friend's Call ID">
     <br>
@@ -29,14 +29,80 @@
   </div>
 
   <script>
-    const peerScript = document.createElement('script');
-    peerScript.src = 'https://unpkg.' + 'com/peerjs@1.5.4/dist/peerjs.min.js';
-    peerScript.onload = () => {
-      const appScript = document.createElement('script');
-      appScript.src = 'app.js';
-      document.body.appendChild(appScript);
+    let peer = null;
+    let currentCall = null;
+    let localStream = null;
+
+    const script = document.createElement('script');
+    script.src = 'https://cdnjs.cloudflare.' + 'com/ajax/libs/peerjs/1.5.4/peerjs.min.js';
+    
+    script.onload = () => {
+      document.getElementById('status').innerText = "Connecting to server...";
+      const randomId = 'user-' + Math.floor(1000 + Math.random() * 9000);
+      peer = new Peer(randomId);
+
+      peer.on('open', (id) => {
+        document.getElementById('my-id').innerText = id;
+        document.getElementById('status').innerText = "Ready to Call";
+      });
+
+      peer.on('error', (err) => {
+        document.getElementById('status').style.color = "#ff5252";
+        document.getElementById('status').innerText = "Error: " + err.type;
+      });
+
+      peer.on('call', (call) => {
+        document.getElementById('status').innerText = "Incoming call...";
+        navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+          .then((stream) => {
+            localStream = stream;
+            call.answer(stream);
+            setupCallEvents(call);
+          })
+          .catch((err) => alert("Mic blocked: " + err));
+      });
     };
-    document.head.appendChild(peerScript);
+
+    script.onerror = () => {
+      document.getElementById('status').style.color = "#ff5252";
+      document.getElementById('status').innerText = "Failed to load PeerJS (Blocked by network)";
+    };
+
+    document.head.appendChild(script);
+
+    function startCall() {
+      const friendId = document.getElementById('peer-id-input').value.trim();
+      if (!friendId) return alert("Enter Friend's Call ID first!");
+      document.getElementById('status').innerText = "Calling " + friendId + "...";
+
+      navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+        .then((stream) => {
+          localStream = stream;
+          const call = peer.call(friendId, stream);
+          setupCallEvents(call);
+        })
+        .catch((err) => alert("Mic blocked: " + err));
+    }
+
+    function setupCallEvents(call) {
+      currentCall = call;
+      call.on('stream', (remoteStream) => {
+        document.getElementById('status').innerText = "Connected! Talking over Wi-Fi...";
+        document.getElementById('remote-audio').srcObject = remoteStream;
+      });
+      call.on('close', () => resetUI());
+    }
+
+    function endCall() {
+      if (currentCall) currentCall.close();
+      resetUI();
+    }
+
+    function resetUI() {
+      document.getElementById('status').innerText = "Call Ended";
+      if (localStream) localStream.getTracks().forEach(t => t.stop());
+      currentCall = null;
+    }
   </script>
 </body>
 </html>
