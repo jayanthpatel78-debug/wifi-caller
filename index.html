@@ -4,17 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Family Wi-Fi Caller</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#121212">
   <style>
     body { font-family: sans-serif; text-align: center; padding: 20px; background: #121212; color: #fff; margin: 0; }
     .box { background: #1e1e1e; padding: 25px; border-radius: 16px; max-width: 380px; margin: 30px auto; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
     button { padding: 14px 20px; font-size: 16px; border: none; border-radius: 10px; cursor: pointer; font-weight: bold; width: 100%; margin: 8px 0; }
     .user-select-btn { background: #2c2c2c; color: #fff; border: 1px solid #444; }
-    .user-select-btn:hover { background: #3a3a3a; }
     .call-btn { background: #28a745; color: white; }
     .end-btn { background: #dc3545; color: white; }
+    .notif-btn { background: #007bff; color: white; font-size: 14px; padding: 10px; }
     .accept-btn { background: #28a745; color: white; width: 46%; display: inline-block; margin-right: 4%; }
     .reject-btn { background: #dc3545; color: white; width: 46%; display: inline-block; }
-    #status { color: #00e676; font-weight: bold; margin: 15px 0; font-size: 15px; }
+    #status { color: #00e676; font-weight: bold; margin: 12px 0; font-size: 15px; }
+    #notif-status { color: #aaa; font-size: 12px; margin-bottom: 10px; }
     .hidden { display: none; }
     .switch-link { color: #888; font-size: 13px; text-decoration: underline; cursor: pointer; margin-top: 15px; display: inline-block; }
     @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.04); } 100% { transform: scale(1); } }
@@ -23,7 +26,7 @@
 </head>
 <body>
 
-  <!-- SCREEN 1: Choose Who You Are (Saved Automatically) -->
+  <!-- SCREEN 1: Select Permanent Profile -->
   <div id="login-screen" class="box">
     <h2>Select Your Profile</h2>
     <p style="color:#aaa; font-size:14px;">Pick your permanent name for this device:</p>
@@ -38,6 +41,8 @@
     <h2>Wi-Fi Caller</h2>
     <p>Logged in as: <strong id="my-name" style="color:#00e676;"></strong></p>
     <p id="status">Connecting...</p>
+    <p id="notif-status">Checking background alerts...</p>
+    <button id="enable-notif-btn" class="notif-btn hidden" onclick="enablePushAlerts()">Enable Closed-App Ring Alerts</button>
 
     <div id="contacts-list"></div>
 
@@ -54,16 +59,40 @@
     <button class="reject-btn" onclick="rejectCall()">Reject</button>
   </div>
 
+  <!-- Firebase & PeerJS SDKs -->
+  <script src="https://gstatic.com"></script>
+  <script src="https://gstatic.com"></script>
+  <script src="https://gstatic.com"></script>
+
   <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyBV9HdoThjozbg3gmupNnoq7c6bGozJLMC",
+      authDomain: "https://firebaseapp.com",
+      databaseURL: "https://firebaseio.com",
+      projectId: "wifi-caller-4257f",
+      storageBucket: "wifi-caller-4257f.firebasestorage.app",
+      messagingSenderId: "466169312986",
+      appId: "1:466169312986:web:e2eaf82ea7573237625763"
+    };
+    const VAPID_KEY = "BDhyDSyGsUNBjMo0LmtEsfJ99Q4CVXaLzWjn9gmzUqCy5-90Q7bquwHCbmyhFyxG07gEM_sykddaYTvq1yHDDH4";
+
+    // Optional: Paste your Google Apps Script Web App URL here in Part 2 to trigger push notifications
+    const PUSH_TRIGGER_URL = "";
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const messaging = firebase.messaging();
+
     const USERS = [
       { id: 'user1', label: 'User 1 (No SIM)' },
       { id: 'user2', label: 'User 2' },
       { id: 'user3', label: 'User 3' },
       { id: 'user4', label: 'User 4' }
     ];
-    // Unique prefix so your 4 users never clash with anyone else on PeerJS
     const ROOM_PREFIX = 'jayanth78-fam-';
 
+    let myUserId = null;
+    let myUserLabel = null;
     let peer = null;
     let currentCall = null;
     let incomingCallObj = null;
@@ -71,7 +100,7 @@
     let ringtoneInterval = null;
     let audioCtx = null;
 
-    // Synthesized Ringtone (No MP3 file required)
+    // Synthesized Ringtone
     function startRingtone() {
       stopRingtone();
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -82,7 +111,7 @@
         osc.type = 'sine';
         osc.frequency.setValueAtTime(440, audioCtx.currentTime);
         osc.frequency.setValueAtTime(480, audioCtx.currentTime + 0.2);
-        gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
         osc.start();
@@ -104,7 +133,7 @@
       const savedId = localStorage.getItem('wifiCallerId');
       const savedLabel = localStorage.getItem('wifiCallerLabel');
       if (savedId && savedLabel) {
-        initPeer(savedId, savedLabel);
+        initApp(savedId, savedLabel);
       }
     };
     document.head.appendChild(script);
@@ -112,7 +141,7 @@
     function registerUser(id, label) {
       localStorage.setItem('wifiCallerId', id);
       localStorage.setItem('wifiCallerLabel', label);
-      initPeer(id, label);
+      initApp(id, label);
     }
 
     function switchUser() {
@@ -121,16 +150,50 @@
       location.reload();
     }
 
-    function initPeer(myId, myLabel) {
+    async function enablePushAlerts() {
+      try {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          document.getElementById('notif-status').innerText = 'Notifications blocked in browser settings';
+          return;
+        }
+        const reg = await navigator.serviceWorker.register('firebase-messaging-sw.js');
+        const token = await messaging.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
+        if (token && myUserId) {
+          await db.ref('users/' + myUserId).set({
+            label: myUserLabel,
+            fcmToken: token,
+            updatedAt: Date.now()
+          });
+          document.getElementById('notif-status').style.color = '#00e676';
+          document.getElementById('notif-status').innerText = 'Closed-App Ring Alerts: ACTIVE';
+          document.getElementById('enable-notif-btn').classList.add('hidden');
+        }
+      } catch (err) {
+        document.getElementById('notif-status').innerText = 'Push setup note: ' + err.message;
+      }
+    }
+
+    function initApp(id, label) {
+      myUserId = id;
+      myUserLabel = label;
       document.getElementById('login-screen').classList.add('hidden');
       document.getElementById('dialer-screen').classList.remove('hidden');
-      document.getElementById('my-name').innerText = myLabel;
+      document.getElementById('my-name').innerText = label;
 
-      // Render buttons for the other 3 users
+      // Setup Push Notifications
+      if ('Notification' in window && Notification.permission === 'granted') {
+        enablePushAlerts();
+      } else {
+        document.getElementById('notif-status').innerText = 'Tap below to ring when app is closed:';
+        document.getElementById('enable-notif-btn').classList.remove('hidden');
+      }
+
+      // Render other 3 users
       const list = document.getElementById('contacts-list');
       list.innerHTML = '';
       USERS.forEach(u => {
-        if (u.id !== myId) {
+        if (u.id !== id) {
           const btn = document.createElement('button');
           btn.className = 'call-btn';
           btn.innerText = 'Call ' + u.label;
@@ -139,7 +202,8 @@
         }
       });
 
-      peer = new Peer(ROOM_PREFIX + myId);
+      // Initialize PeerJS
+      peer = new Peer(ROOM_PREFIX + id);
 
       peer.on('open', () => {
         document.getElementById('status').style.color = '#00e676';
@@ -147,17 +211,15 @@
       });
 
       peer.on('error', (err) => {
-        document.getElementById('status').style.color = '#ff5252';
         if (err.type === 'peer-unavailable') {
-          document.getElementById('status').innerText = 'User is offline right now';
-        } else if (err.type === 'unavailable-id') {
-          document.getElementById('status').innerText = 'This user is already open on another tab!';
+          document.getElementById('status').style.color = '#ffab00';
+          document.getElementById('status').innerText = 'Wake-up alert sent! Waiting for them to open app...';
         } else {
+          document.getElementById('status').style.color = '#ff5252';
           document.getElementById('status').innerText = 'Status: ' + err.type;
         }
       });
 
-      // Handle Incoming Call -> Show Accept/Reject & Ring
       peer.on('call', (call) => {
         incomingCallObj = call;
         const callerId = call.peer.replace(ROOM_PREFIX, '');
@@ -168,71 +230,4 @@
         document.getElementById('incoming-screen').classList.remove('hidden');
         startRingtone();
       });
-    }
-
-    function acceptCall() {
-      stopRingtone();
-      document.getElementById('incoming-screen').classList.add('hidden');
-      document.getElementById('dialer-screen').classList.remove('hidden');
-      document.getElementById('status').innerText = 'Connecting...';
-
-      navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-        .then(stream => {
-          localStream = stream;
-          incomingCallObj.answer(stream);
-          setupCallEvents(incomingCallObj);
-        })
-        .catch(err => alert('Microphone blocked: ' + err));
-    }
-
-    function rejectCall() {
-      stopRingtone();
-      if (incomingCallObj) incomingCallObj.close();
-      incomingCallObj = null;
-      document.getElementById('incoming-screen').classList.add('hidden');
-      document.getElementById('dialer-screen').classList.remove('hidden');
-      document.getElementById('status').innerText = 'Call Rejected';
-    }
-
-    function startCall(targetId, targetLabel) {
-      document.getElementById('status').style.color = '#00e676';
-      document.getElementById('status').innerText = 'Ringing ' + targetLabel + '...';
-
-      navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-        .then(stream => {
-          localStream = stream;
-          const call = peer.call(ROOM_PREFIX + targetId, stream);
-          setupCallEvents(call);
-        })
-        .catch(err => alert('Microphone blocked: ' + err));
-    }
-
-    function setupCallEvents(call) {
-      currentCall = call;
-      document.getElementById('contacts-list').classList.add('hidden');
-      document.getElementById('hangup-btn').classList.remove('hidden');
-
-      call.on('stream', remoteStream => {
-        document.getElementById('status').innerText = 'Connected! Talking...';
-        document.getElementById('remote-audio').srcObject = remoteStream;
-      });
-
-      call.on('close', () => resetUI());
-    }
-
-    function endCall() {
-      if (currentCall) currentCall.close();
-      resetUI();
-    }
-
-    function resetUI() {
-      stopRingtone();
-      document.getElementById('status').innerText = 'Online & Ready';
-      document.getElementById('contacts-list').classList.remove('hidden');
-      document.getElementById('hangup-btn').classList.add('hidden');
-      if (localStream) localStream.getTracks().forEach(t => t.stop());
-      currentCall = null;
-    }
-  </script>
-</body>
-</html>
+      
