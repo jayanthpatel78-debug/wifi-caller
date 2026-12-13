@@ -1,23 +1,20 @@
-// Create a random short ID (e.g., user-4821)
 const randomId = 'user-' + Math.floor(1000 + Math.random() * 9000);
 const peer = new Peer(randomId);
 
 let currentCall = null;
 let localStream = null;
 
-// 1. Display your Call ID once connected to the server
 peer.on('open', (id) => {
   document.getElementById('my-id').innerText = id;
 });
 
-// 2. Handle Incoming Calls automatically
 peer.on('call', (call) => {
   document.getElementById('status').innerText = "Incoming call... Connecting...";
   
   navigator.mediaDevices.getUserMedia({ audio: true, video: false })
     .then((stream) => {
       localStream = stream;
-      call.answer(stream); // Answer the call with your mic audio
+      call.answer(stream);
       setupCallEvents(call);
     })
     .catch((err) => {
@@ -25,7 +22,6 @@ peer.on('call', (call) => {
     });
 });
 
-// 3. Function to Start an Outgoing Call
 function startCall() {
   const friendId = document.getElementById('peer-id-input').value.trim();
   if (!friendId) {
@@ -46,7 +42,6 @@ function startCall() {
     });
 }
 
-// 4. Play the other person's audio when connected
 function setupCallEvents(call) {
   currentCall = call;
 
@@ -61,7 +56,6 @@ function setupCallEvents(call) {
   });
 }
 
-// 5. Hang Up Call
 function endCall() {
   if (currentCall) {
     currentCall.close();
