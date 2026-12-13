@@ -3,93 +3,220 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Wi-Fi Voice Caller</title>
+  <title>Family Wi-Fi Caller</title>
   <style>
-    body { font-family: sans-serif; text-align: center; padding: 30px; background: #121212; color: #fff; }
-    .box { background: #1e1e1e; padding: 20px; border-radius: 12px; max-width: 400px; margin: auto; }
-    input { width: 85%; padding: 12px; margin: 10px 0; border-radius: 8px; border: none; font-size: 16px; }
-    button { padding: 12px 20px; font-size: 16px; border: none; border-radius: 8px; cursor: pointer; margin: 5px; }
+    body { font-family: sans-serif; text-align: center; padding: 20px; background: #121212; color: #fff; margin: 0; }
+    .box { background: #1e1e1e; padding: 25px; border-radius: 16px; max-width: 380px; margin: 30px auto; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+    button { padding: 14px 20px; font-size: 16px; border: none; border-radius: 10px; cursor: pointer; font-weight: bold; width: 100%; margin: 8px 0; }
+    .user-select-btn { background: #2c2c2c; color: #fff; border: 1px solid #444; }
+    .user-select-btn:hover { background: #3a3a3a; }
     .call-btn { background: #28a745; color: white; }
     .end-btn { background: #dc3545; color: white; }
-    #status { color: #00e676; font-weight: bold; margin: 15px 0; }
+    .accept-btn { background: #28a745; color: white; width: 46%; display: inline-block; margin-right: 4%; }
+    .reject-btn { background: #dc3545; color: white; width: 46%; display: inline-block; }
+    #status { color: #00e676; font-weight: bold; margin: 15px 0; font-size: 15px; }
+    .hidden { display: none; }
+    .switch-link { color: #888; font-size: 13px; text-decoration: underline; cursor: pointer; margin-top: 15px; display: inline-block; }
+    @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.04); } 100% { transform: scale(1); } }
+    .ringing-box { border: 2px solid #00e676; animation: pulse 1s infinite; }
   </style>
 </head>
 <body>
-  <div class="box">
-    <h2>Wi-Fi Caller (No SIM)</h2>
-    <p>Your Call ID: <strong id="my-id">Generating...</strong></p>
-    <p id="status">Loading library...</p>
 
-    <input type="text" id="peer-id-input" placeholder="Enter Friend's Call ID">
-    <br>
-    <button class="call-btn" onclick="startCall()">Call</button>
-    <button class="end-btn" onclick="endCall()">Hang Up</button>
+  <!-- SCREEN 1: Choose Who You Are (Saved Automatically) -->
+  <div id="login-screen" class="box">
+    <h2>Select Your Profile</h2>
+    <p style="color:#aaa; font-size:14px;">Pick your permanent name for this device:</p>
+    <button class="user-select-btn" onclick="registerUser('user1', 'User 1 (No SIM)')">User 1 (No SIM)</button>
+    <button class="user-select-btn" onclick="registerUser('user2', 'User 2')">User 2</button>
+    <button class="user-select-btn" onclick="registerUser('user3', 'User 3')">User 3</button>
+    <button class="user-select-btn" onclick="registerUser('user4', 'User 4')">User 4</button>
+  </div>
 
+  <!-- SCREEN 2: Main Dialer -->
+  <div id="dialer-screen" class="box hidden">
+    <h2>Wi-Fi Caller</h2>
+    <p>Logged in as: <strong id="my-name" style="color:#00e676;"></strong></p>
+    <p id="status">Connecting...</p>
+
+    <div id="contacts-list"></div>
+
+    <button id="hangup-btn" class="end-btn hidden" onclick="endCall()">Hang Up</button>
     <audio id="remote-audio" autoplay></audio>
+    <span class="switch-link" onclick="switchUser()">Switch User</span>
+  </div>
+
+  <!-- SCREEN 3: Incoming Call Popup -->
+  <div id="incoming-screen" class="box ringing-box hidden">
+    <h2 style="color:#00e676;">Incoming Call...</h2>
+    <p id="caller-name" style="font-size: 20px; font-weight: bold; margin: 20px 0;"></p>
+    <button class="accept-btn" onclick="acceptCall()">Accept</button>
+    <button class="reject-btn" onclick="rejectCall()">Reject</button>
   </div>
 
   <script>
+    const USERS = [
+      { id: 'user1', label: 'User 1 (No SIM)' },
+      { id: 'user2', label: 'User 2' },
+      { id: 'user3', label: 'User 3' },
+      { id: 'user4', label: 'User 4' }
+    ];
+    // Unique prefix so your 4 users never clash with anyone else on PeerJS
+    const ROOM_PREFIX = 'jayanth78-fam-';
+
     let peer = null;
     let currentCall = null;
+    let incomingCallObj = null;
     let localStream = null;
+    let ringtoneInterval = null;
+    let audioCtx = null;
 
+    // Synthesized Ringtone (No MP3 file required)
+    function startRingtone() {
+      stopRingtone();
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const playTone = () => {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+        osc.frequency.setValueAtTime(480, audioCtx.currentTime + 0.2);
+        gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.6);
+      };
+      playTone();
+      ringtoneInterval = setInterval(playTone, 2000);
+    }
+
+    function stopRingtone() {
+      if (ringtoneInterval) clearInterval(ringtoneInterval);
+      if (audioCtx) { audioCtx.close(); audioCtx = null; }
+    }
+
+    // Load PeerJS safely
     const script = document.createElement('script');
     script.src = 'https://cdnjs.cloudflare.' + 'com/ajax/libs/peerjs/1.5.4/peerjs.min.js';
-    
     script.onload = () => {
-      document.getElementById('status').innerText = "Connecting to server...";
-      const randomId = 'user-' + Math.floor(1000 + Math.random() * 9000);
-      peer = new Peer(randomId);
+      const savedId = localStorage.getItem('wifiCallerId');
+      const savedLabel = localStorage.getItem('wifiCallerLabel');
+      if (savedId && savedLabel) {
+        initPeer(savedId, savedLabel);
+      }
+    };
+    document.head.appendChild(script);
 
-      peer.on('open', (id) => {
-        document.getElementById('my-id').innerText = id;
-        document.getElementById('status').innerText = "Ready to Call";
+    function registerUser(id, label) {
+      localStorage.setItem('wifiCallerId', id);
+      localStorage.setItem('wifiCallerLabel', label);
+      initPeer(id, label);
+    }
+
+    function switchUser() {
+      localStorage.removeItem('wifiCallerId');
+      localStorage.removeItem('wifiCallerLabel');
+      location.reload();
+    }
+
+    function initPeer(myId, myLabel) {
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('dialer-screen').classList.remove('hidden');
+      document.getElementById('my-name').innerText = myLabel;
+
+      // Render buttons for the other 3 users
+      const list = document.getElementById('contacts-list');
+      list.innerHTML = '';
+      USERS.forEach(u => {
+        if (u.id !== myId) {
+          const btn = document.createElement('button');
+          btn.className = 'call-btn';
+          btn.innerText = 'Call ' + u.label;
+          btn.onclick = () => startCall(u.id, u.label);
+          list.appendChild(btn);
+        }
+      });
+
+      peer = new Peer(ROOM_PREFIX + myId);
+
+      peer.on('open', () => {
+        document.getElementById('status').style.color = '#00e676';
+        document.getElementById('status').innerText = 'Online & Ready';
       });
 
       peer.on('error', (err) => {
-        document.getElementById('status').style.color = "#ff5252";
-        document.getElementById('status').innerText = "Error: " + err.type;
+        document.getElementById('status').style.color = '#ff5252';
+        if (err.type === 'peer-unavailable') {
+          document.getElementById('status').innerText = 'User is offline right now';
+        } else if (err.type === 'unavailable-id') {
+          document.getElementById('status').innerText = 'This user is already open on another tab!';
+        } else {
+          document.getElementById('status').innerText = 'Status: ' + err.type;
+        }
       });
 
+      // Handle Incoming Call -> Show Accept/Reject & Ring
       peer.on('call', (call) => {
-        document.getElementById('status').innerText = "Incoming call...";
-        navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-          .then((stream) => {
-            localStream = stream;
-            call.answer(stream);
-            setupCallEvents(call);
-          })
-          .catch((err) => alert("Mic blocked: " + err));
+        incomingCallObj = call;
+        const callerId = call.peer.replace(ROOM_PREFIX, '');
+        const callerObj = USERS.find(u => u.id === callerId);
+        document.getElementById('caller-name').innerText = callerObj ? callerObj.label : callerId;
+
+        document.getElementById('dialer-screen').classList.add('hidden');
+        document.getElementById('incoming-screen').classList.remove('hidden');
+        startRingtone();
       });
-    };
+    }
 
-    script.onerror = () => {
-      document.getElementById('status').style.color = "#ff5252";
-      document.getElementById('status').innerText = "Failed to load PeerJS (Blocked by network)";
-    };
-
-    document.head.appendChild(script);
-
-    function startCall() {
-      const friendId = document.getElementById('peer-id-input').value.trim();
-      if (!friendId) return alert("Enter Friend's Call ID first!");
-      document.getElementById('status').innerText = "Calling " + friendId + "...";
+    function acceptCall() {
+      stopRingtone();
+      document.getElementById('incoming-screen').classList.add('hidden');
+      document.getElementById('dialer-screen').classList.remove('hidden');
+      document.getElementById('status').innerText = 'Connecting...';
 
       navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-        .then((stream) => {
+        .then(stream => {
           localStream = stream;
-          const call = peer.call(friendId, stream);
+          incomingCallObj.answer(stream);
+          setupCallEvents(incomingCallObj);
+        })
+        .catch(err => alert('Microphone blocked: ' + err));
+    }
+
+    function rejectCall() {
+      stopRingtone();
+      if (incomingCallObj) incomingCallObj.close();
+      incomingCallObj = null;
+      document.getElementById('incoming-screen').classList.add('hidden');
+      document.getElementById('dialer-screen').classList.remove('hidden');
+      document.getElementById('status').innerText = 'Call Rejected';
+    }
+
+    function startCall(targetId, targetLabel) {
+      document.getElementById('status').style.color = '#00e676';
+      document.getElementById('status').innerText = 'Ringing ' + targetLabel + '...';
+
+      navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+        .then(stream => {
+          localStream = stream;
+          const call = peer.call(ROOM_PREFIX + targetId, stream);
           setupCallEvents(call);
         })
-        .catch((err) => alert("Mic blocked: " + err));
+        .catch(err => alert('Microphone blocked: ' + err));
     }
 
     function setupCallEvents(call) {
       currentCall = call;
-      call.on('stream', (remoteStream) => {
-        document.getElementById('status').innerText = "Connected! Talking over Wi-Fi...";
+      document.getElementById('contacts-list').classList.add('hidden');
+      document.getElementById('hangup-btn').classList.remove('hidden');
+
+      call.on('stream', remoteStream => {
+        document.getElementById('status').innerText = 'Connected! Talking...';
         document.getElementById('remote-audio').srcObject = remoteStream;
       });
+
       call.on('close', () => resetUI());
     }
 
@@ -99,7 +226,10 @@
     }
 
     function resetUI() {
-      document.getElementById('status').innerText = "Call Ended";
+      stopRingtone();
+      document.getElementById('status').innerText = 'Online & Ready';
+      document.getElementById('contacts-list').classList.remove('hidden');
+      document.getElementById('hangup-btn').classList.add('hidden');
       if (localStream) localStream.getTracks().forEach(t => t.stop());
       currentCall = null;
     }
