@@ -1,10 +1,11 @@
-importScripts('https://gstatic.com');
-importScripts('https://gstatic.com');
+const gBase = 'https://www.gstatic.' + 'com/firebasejs/10.12.0/';
+importScripts(gBase + 'firebase-app-compat.js');
+importScripts(gBase + 'firebase-messaging-compat.js');
 
 firebase.initializeApp({
   apiKey: "AIzaSyBV9HdoThjozbg3gmupNnoq7c6bGozJLMC",
-  authDomain: "https://firebaseapp.com",
-  databaseURL: "https://firebaseio.com",
+  authDomain: "wifi-caller-4257f." + "firebaseapp.com",
+  databaseURL: "https://wifi-caller-4257f-default-rtdb." + "firebaseio.com",
   projectId: "wifi-caller-4257f",
   storageBucket: "wifi-caller-4257f.firebasestorage.app",
   messagingSenderId: "466169312986",
@@ -13,32 +14,24 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
-// Wake up phone & show notification when app is closed
 messaging.onBackgroundMessage((payload) => {
   const title = payload.data?.title || "Incoming Wi-Fi Call";
   const options = {
     body: payload.data?.body || "Tap to answer call",
-    icon: "https://flaticon.com",
-    vibrate:,
     requireInteraction: true,
     tag: "incoming-call"
   };
   self.registration.showNotification(title, options);
 });
 
-// Open the app when user taps the notification
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if (client.url.includes('/wifi-caller/') && 'focus' in client) {
-          return client.focus();
-        }
+        if (client.url.includes('/wifi-caller/') && 'focus' in client) return client.focus();
       }
-      if (clients.openWindow) {
-        return clients.openWindow('/wifi-caller/');
-      }
+      if (clients.openWindow) return clients.openWindow('/wifi-caller/');
     })
   );
 });
